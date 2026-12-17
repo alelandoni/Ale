@@ -1,0 +1,1692 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Esquina — Desafío diario de Buenos Aires</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #map {
+      width: 100%;
+      height: 460px;
+      border-radius: 1rem;
+      z-index: 1;
+      background: #e2e8f0;
+    }
+    @media (min-width: 640px) {
+      #map { height: 520px; }
+    }
+    @media (min-width: 1024px) {
+      #map { height: 560px; }
+    }
+
+    .leaflet-container {
+      font-family: 'Inter', sans-serif;
+    }
+    .map-mono .leaflet-tile-pane {
+      filter: grayscale(100%) contrast(1.08) brightness(1.03);
+    }
+    .leaflet-control-attribution {
+      font-size: 9px !important;
+      background: rgba(255,255,255,0.75) !important;
+      backdrop-filter: blur(4px);
+      border-top-left-radius: 6px;
+    }
+
+    /* Pulsing target pin */
+    .pin-target {
+      position: relative;
+      width: 24px;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .pin-target-core {
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background: #e11d48;
+      border: 3px solid #ffffff;
+      box-shadow: 0 3px 10px rgba(225, 29, 72, 0.45);
+      position: relative;
+      z-index: 2;
+    }
+    .pin-target-ring {
+      position: absolute;
+      width: 34px;
+      height: 34px;
+      border-radius: 9999px;
+      background: rgba(225, 29, 72, 0.25);
+      animation: pulse-ring 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+      z-index: 1;
+    }
+    @keyframes pulse-ring {
+      0% { transform: scale(0.5); opacity: 0.9; }
+      100% { transform: scale(1.65); opacity: 0; }
+    }
+
+    .pin-guess {
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background: #0284c7;
+      border: 3px solid #ffffff;
+      box-shadow: 0 3px 10px rgba(2, 132, 199, 0.45);
+    }
+
+    .pin-num {
+      width: 24px;
+      height: 24px;
+      border-radius: 9999px;
+      background: #0f172a;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.35);
+    }
+
+    .dist-badge {
+      background: rgba(15, 23, 42, 0.9);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 9999px;
+      white-space: nowrap;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+      border: 1px solid rgba(255,255,255,0.2);
+    }
+
+    .suggestions-list {
+      max-height: 260px;
+      overflow-y: auto;
+    }
+    .suggestions-list::-webkit-scrollbar {
+      width: 6px;
+    }
+    .suggestions-list::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+
+    .fade-in {
+      animation: fadeIn 0.25s ease-out;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Header -->
+  <header class="w-full bg-white/90 backdrop-blur border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
+      <button id="brandBtn" type="button" class="flex items-center gap-2.5 text-left group focus:outline-none">
+        <span class="w-8 h-8 rounded-lg bg-sky-600 text-white flex items-center justify-center shadow-sm group-hover:bg-sky-700 transition">
+          <i data-lucide="map-pin" class="w-4 h-4"></i>
+        </span>
+        <span class="flex items-baseline gap-1.5">
+          <span class="font-extrabold tracking-tight text-slate-900 text-base sm:text-lg">Esquina</span>
+          <span class="text-xs font-bold uppercase tracking-wider text-sky-700 bg-sky-50 px-1.5 py-0.5 rounded border border-sky-200">CABA</span>
+        </span>
+      </button>
+
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <button id="soundToggleBtn" type="button" title="Activar/silenciar sonido"
+          class="p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition">
+          <i data-lucide="volume-2" class="w-4 h-4"></i>
+        </button>
+        <button id="howToBtn" type="button"
+          class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-700 hover:bg-slate-100 transition">
+          <i data-lucide="help-circle" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">¿Cómo se juega?</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 w-full max-w-5xl mx-auto px-4 py-6 sm:py-8">
+
+    <!-- VIEW: HOME -->
+    <section id="viewHome" class="fade-in max-w-2xl mx-auto">
+      <div class="text-center mb-8">
+        <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-50 border border-sky-200 text-sky-700 text-xs font-semibold mb-4">
+          <i data-lucide="compass" class="w-3.5 h-3.5"></i>
+          Ciudad Autónoma de Buenos Aires
+        </div>
+        <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-slate-900 mb-3">
+          Esquina
+        </h1>
+        <p class="text-slate-600 text-base sm:text-lg max-w-md mx-auto leading-relaxed">
+          Cada día aparecen cinco esquinas al azar de la Ciudad de Buenos Aires. Mientras más cerca estés, más puntos sumás.
+        </p>
+      </div>
+
+      <!-- Daily Challenge Card -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-7 mb-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-5">
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-wider text-sky-700 mb-1">Desafío diario</p>
+            <h2 id="dailyTitle" class="text-2xl font-bold text-slate-900">Desafío #1</h2>
+          </div>
+          <div class="text-right">
+            <p class="text-xs text-slate-500 mb-0.5">Próximo desafío en</p>
+            <p id="countdownText" class="text-sm font-semibold text-slate-800 tabular-nums">-- h -- min</p>
+          </div>
+        </div>
+
+        <p class="text-sm text-slate-600 mb-5">
+          Cinco esquinas aleatorias de la ciudad sobre mapa sin etiquetas. Hasta <strong>5.000 puntos</strong>.
+        </p>
+
+        <div id="dailyCompletedBanner" class="hidden mb-4 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3">
+          <div>
+            <p class="text-xs font-semibold text-emerald-700">Ya completaste el desafío de hoy</p>
+            <p id="dailySavedScore" class="text-sm font-bold text-emerald-900">0 / 5.000 pts</p>
+          </div>
+          <button id="viewTodayResultBtn" type="button"
+            class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition">
+            Ver resultado
+          </button>
+        </div>
+
+        <button id="playDailyBtn" type="button"
+          class="w-full py-3.5 px-5 rounded-xl bg-sky-600 hover:bg-sky-700 active:scale-[0.99] text-white font-semibold text-base shadow-sm transition flex items-center justify-center gap-2">
+          <i data-lucide="play" class="w-4 h-4"></i>
+          <span>Jugar desafío diario</span>
+        </button>
+
+        <!-- Stats Row -->
+        <div class="grid grid-cols-3 gap-3 mt-5 pt-5 border-t border-slate-100 text-center">
+          <div>
+            <p id="statStreak" class="text-xl font-bold text-slate-900 tabular-nums">0</p>
+            <p class="text-xs text-slate-500">Racha</p>
+          </div>
+          <div>
+            <p id="statBest" class="text-xl font-bold text-slate-900 tabular-nums">0</p>
+            <p class="text-xs text-slate-500">Mejor puntaje</p>
+          </div>
+          <div>
+            <p id="statPlayed" class="text-xl font-bold text-slate-900 tabular-nums">0</p>
+            <p class="text-xs text-slate-500">Desafíos</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Practice Card -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h3 class="font-bold text-slate-900 text-base">Modo práctica</h3>
+          <p class="text-sm text-slate-500 mt-0.5">
+            <span id="practiceProgress">0 esquinas descubiertas</span>
+          </p>
+        </div>
+        <button id="playPracticeBtn" type="button"
+          class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition">
+          <i data-lucide="shuffle" class="w-4 h-4"></i>
+          <span>Practicar</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- VIEW: GAME -->
+    <section id="viewGame" class="hidden fade-in">
+      <!-- Top Game Status Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+        <div class="flex items-center gap-2">
+          <span id="modeBadge" class="px-2.5 py-1 rounded-full text-xs font-semibold bg-sky-100 text-sky-800">
+            Desafío #1
+          </span>
+          <span id="roundLabel" class="text-sm font-bold text-slate-800 tabular-nums">
+            Ronda 1 / 5
+          </span>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <div class="flex items-center gap-1" id="roundDots"></div>
+          <div class="px-3 py-1 rounded-full bg-white border border-slate-200 text-sm font-bold text-slate-900 tabular-nums shadow-xs">
+            <span id="totalScoreDisplay">0</span> <span class="text-slate-400 font-normal text-xs">pts</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Map Card -->
+      <div class="relative bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm mb-4">
+        <div id="map"></div>
+        <div id="mapLoadingOverlay" class="hidden absolute inset-1.5 z-[450] rounded-2xl bg-slate-900/65 backdrop-blur-xs flex flex-col items-center justify-center text-white px-4 text-center">
+          <span class="w-8 h-8 rounded-full border-3 border-white border-t-transparent animate-spin mb-3"></span>
+          <p id="mapLoadingText" class="text-sm font-semibold">Eligiendo 5 esquinas al azar de CABA...</p>
+          <p class="text-xs text-slate-200 mt-1">Verificando coordenadas en el callejero oficial</p>
+        </div>
+
+        <!-- Layer Toggle Overlay -->
+        <div class="absolute top-4 right-4 z-[400] flex items-center gap-1 bg-white/95 backdrop-blur p-1 rounded-xl border border-slate-200 shadow-md">
+          <button id="layerSatBtn" type="button"
+            class="px-2.5 py-1 rounded-lg text-xs font-semibold transition bg-slate-900 text-white">
+            Satélite
+          </button>
+          <button id="layerCleanBtn" type="button"
+            class="px-2.5 py-1 rounded-lg text-xs font-semibold transition text-slate-600 hover:bg-slate-100">
+            Gris
+          </button>
+          <button id="layerStreetBtn" type="button" disabled
+            class="px-2.5 py-1 rounded-lg text-xs font-semibold transition text-slate-400 cursor-not-allowed"
+            title="Disponible después de confirmar la ronda">
+            Calles
+          </button>
+        </div>
+
+        <!-- Subtle helper badge on map -->
+        <div id="mapHintBadge" class="absolute bottom-4 left-4 z-[400] px-3 py-1.5 rounded-full bg-slate-900/80 backdrop-blur text-white text-xs font-medium flex items-center gap-1.5 pointer-events-none">
+          <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+          <span>¿Qué dirección o lugar es?</span>
+        </div>
+      </div>
+
+      <!-- Input Panel (Active Guess) -->
+      <div id="guessPanel" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+        <label for="addressInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+          Elegí una dirección o esquina de CABA
+        </label>
+        <div class="flex flex-col sm:flex-row gap-2.5">
+          <div class="relative flex-1">
+            <div class="relative">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              <input id="addressInput" type="text" autocomplete="off"
+                placeholder="Ej: San Juan y Bolívar, Corrientes 1200, Obelisco..."
+                class="w-full pl-10 pr-9 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 outline-none text-sm font-medium text-slate-900 transition" />
+              <button id="clearInputBtn" type="button" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700">
+                <i data-lucide="x" class="w-4 h-4"></i>
+              </button>
+            </div>
+            <!-- Autocomplete Dropdown -->
+            <ul id="suggestionsList"
+              class="hidden suggestions-list absolute left-0 right-0 mt-1.5 bg-white border border-slate-200 rounded-xl shadow-xl z-[500] py-1 divide-y divide-slate-100">
+            </ul>
+          </div>
+
+          <button id="submitGuessBtn" type="button" disabled
+            class="px-6 py-3 rounded-xl bg-sky-600 text-white text-sm font-semibold shadow-sm transition disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed hover:bg-sky-700 shrink-0">
+            Confirmar dirección
+          </button>
+        </div>
+        <p class="text-xs text-slate-500 mt-2.5">
+          Escribí cualquier esquina o dirección de CABA (callejero oficial USIG) o un lugar emblemático.
+        </p>
+      </div>
+
+      <!-- Reveal Panel (After Guess) -->
+      <div id="revealPanel" class="hidden fade-in bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div class="space-y-1">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span id="roundScoreBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold tabular-nums">+1.000 pts</span>
+              <span id="roundDistanceText" class="text-xs font-semibold text-slate-500 tabular-nums">A 0 m</span>
+            </div>
+            <h3 id="revealName" class="text-lg font-bold text-slate-900">Obelisco</h3>
+            <p id="revealAddress" class="text-sm text-slate-600">Av. 9 de Julio y Av. Corrientes · San Nicolás</p>
+            <p id="revealGuessLine" class="text-xs text-slate-500 pt-0.5">Tu respuesta: —</p>
+          </div>
+
+          <button id="nextRoundBtn" type="button"
+            class="px-5 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition inline-flex items-center justify-center gap-2 shrink-0">
+            <span id="nextRoundLabel">Siguiente ronda</span>
+            <i data-lucide="arrow-right" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW: SUMMARY -->
+    <section id="viewSummary" class="hidden fade-in max-w-3xl mx-auto">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8 text-center mb-4">
+        <p id="summaryBadge" class="text-xs font-semibold uppercase tracking-wider text-sky-700 mb-1">Desafío completado</p>
+        <h2 class="text-4xl sm:text-5xl font-extrabold text-slate-900 tabular-nums mb-1">
+          <span id="summaryTotal">0</span>
+          <span class="text-xl font-semibold text-slate-400"> / 5.000</span>
+        </h2>
+        <p id="summaryVerdict" class="text-base font-medium text-slate-600 mb-5"></p>
+
+        <div id="summaryBlocks" class="flex items-center justify-center gap-1.5 text-2xl mb-6"></div>
+
+        <div class="flex flex-wrap items-center justify-center gap-2.5">
+          <button id="shareBtn" type="button"
+            class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold transition shadow-sm">
+            <i data-lucide="share-2" class="w-4 h-4"></i>
+            <span>Copiar resultado</span>
+          </button>
+          <button id="summaryPracticeBtn" type="button"
+            class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition">
+            <i data-lucide="shuffle" class="w-4 h-4"></i>
+            <span>Practicar otra</span>
+          </button>
+          <button id="summaryHomeBtn" type="button"
+            class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition">
+            Inicio
+          </button>
+        </div>
+      </div>
+
+      <!-- Summary Map -->
+      <div class="bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm mb-4">
+        <div id="summaryMap" style="width:100%; height:340px; border-radius:0.85rem;"></div>
+      </div>
+
+      <!-- Round Breakdown -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-slate-100">
+          <h3 class="font-bold text-slate-900 text-sm">Detalle de las 5 rondas</h3>
+        </div>
+        <div id="summaryList" class="divide-y divide-slate-100"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- How To Play Modal -->
+  <div id="howToModal" class="hidden fixed inset-0 z-[1000] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 fade-in">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-lg font-bold text-slate-900">¿Cómo se juega?</h2>
+        <button id="closeHowToBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <ul class="space-y-3 text-sm text-slate-600 leading-relaxed">
+        <li class="flex gap-3">
+          <span class="w-6 h-6 rounded-full bg-sky-100 text-sky-700 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">1</span>
+          <span>En cada ronda aparece un <strong class="text-slate-900">punto rojo</strong> en el mapa de la Ciudad de Buenos Aires, sin nombres de calles.</span>
+        </li>
+        <li class="flex gap-3">
+          <span class="w-6 h-6 rounded-full bg-sky-100 text-sky-700 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">2</span>
+          <span>El mapa usa vista <strong class="text-slate-900">Satélite</strong> o <strong class="text-slate-900">Gris</strong> sin nombres de calles para que te guíes por parques, avenidas y el río.</span>
+        </li>
+        <li class="flex gap-3">
+          <span class="w-6 h-6 rounded-full bg-sky-100 text-sky-700 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">3</span>
+          <span>Escribí <strong class="text-slate-900">cualquier esquina o dirección de CABA</strong> (ej: San Juan y Bolívar) o un lugar conocido y confirmá. Cuanto más cerca quede, más puntos sumás (hasta <strong class="text-slate-900">1.000 por ronda</strong>).</span>
+        </li>
+        <li class="flex gap-3">
+          <span class="w-6 h-6 rounded-full bg-sky-100 text-sky-700 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">4</span>
+          <span>Al responder se habilita la capa con <strong class="text-slate-900">Calles</strong> y ves la distancia exacta entre tu dirección y el punto real.</span>
+        </li>
+      </ul>
+      <div class="mt-5 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-center justify-between">
+        <span><span class="inline-block w-2.5 h-2.5 rounded-sm bg-emerald-500 mr-1"></span>&lt; 350 m</span>
+        <span><span class="inline-block w-2.5 h-2.5 rounded-sm bg-amber-400 mr-1"></span>350 m – 1,8 km</span>
+        <span><span class="inline-block w-2.5 h-2.5 rounded-sm bg-rose-500 mr-1"></span>&gt; 1,8 km</span>
+      </div>
+      <button id="gotItBtn" type="button" class="mt-5 w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold transition">
+        Listo, a jugar
+      </button>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-[1100] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-medium shadow-xl">
+  </div>
+
+  <script>
+    // ==============================
+    // 1. VERIFIED CABA LOCATIONS (30)
+    // ==============================
+    const PLACES = [
+      { id: 'obelisco', name: 'Obelisco', address: 'Av. 9 de Julio y Av. Corrientes', barrio: 'San Nicolás', lat: -34.60389, lng: -58.38167 },
+      { id: 'plaza-mayo', name: 'Plaza de Mayo', address: 'Av. Hipólito Yrigoyen y Bolívar', barrio: 'Monserrat', lat: -34.60833, lng: -58.37194 },
+      { id: 'teatro-colon', name: 'Teatro Colón', address: 'Cerrito 628', barrio: 'San Nicolás', lat: -34.60111, lng: -58.38306 },
+      { id: 'congreso', name: 'Congreso de la Nación', address: 'Av. Entre Ríos y Av. Rivadavia', barrio: 'Balvanera', lat: -34.61, lng: -58.39278 },
+      { id: 'cementerio-recoleta', name: 'Cementerio de la Recoleta', address: 'Junín 1760', barrio: 'Recoleta', lat: -34.58806, lng: -58.39306 },
+      { id: 'facultad-derecho', name: 'Facultad de Derecho (UBA)', address: 'Av. Figueroa Alcorta 2263', barrio: 'Recoleta', lat: -34.5825, lng: -58.39194 },
+      { id: 'floralis', name: 'Floralis Genérica', address: 'Av. Figueroa Alcorta 2301', barrio: 'Recoleta', lat: -34.58306, lng: -58.39333 },
+      { id: 'ateneo', name: 'El Ateneo Grand Splendid', address: 'Av. Santa Fe 1860', barrio: 'Recoleta', lat: -34.59611, lng: -58.39417 },
+      { id: 'puente-mujer', name: 'Puente de la Mujer', address: 'Juana Manuela Gorriti 900', barrio: 'Puerto Madero', lat: -34.60806, lng: -58.365 },
+      { id: 'retiro', name: 'Estación Retiro Mitre', address: 'Av. Ramos Mejía 1358', barrio: 'Retiro', lat: -34.59106, lng: -58.37492 },
+      { id: 'constitucion', name: 'Estación Constitución', address: 'Av. Brasil 1128', barrio: 'Constitución', lat: -34.62778, lng: -58.38131 },
+      { id: 'miserere', name: 'Plaza Miserere (Once)', address: 'Av. Rivadavia y Av. Pueyrredón', barrio: 'Balvanera', lat: -34.61, lng: -58.40722 },
+      { id: 'abasto', name: 'Abasto Shopping', address: 'Av. Corrientes 3247', barrio: 'Balvanera', lat: -34.6035, lng: -58.41092 },
+      { id: 'las-violetas', name: 'Confitería Las Violetas', address: 'Av. Rivadavia y Av. Medrano', barrio: 'Almagro', lat: -34.61139, lng: -58.42111 },
+      { id: 'homero-manzi', name: 'Esquina Homero Manzi', address: 'Av. San Juan 3601 y Boedo', barrio: 'Boedo', lat: -34.62546, lng: -58.41611 },
+      { id: 'plaza-dorrego', name: 'Plaza Dorrego', address: 'Humberto 1° y Defensa', barrio: 'San Telmo', lat: -34.62056, lng: -58.37139 },
+      { id: 'parque-lezama', name: 'Parque Lezama', address: 'Defensa y Av. Brasil', barrio: 'San Telmo', lat: -34.62667, lng: -58.36944 },
+      { id: 'usina-arte', name: 'Usina del Arte', address: 'Av. Don Pedro de Mendoza 501', barrio: 'La Boca', lat: -34.62878, lng: -58.3571 },
+      { id: 'bombonera', name: 'La Bombonera', address: 'Brandsen 805', barrio: 'La Boca', lat: -34.63556, lng: -58.36472 },
+      { id: 'caminito', name: 'Caminito', address: 'Caminito y Av. Pedro de Mendoza', barrio: 'La Boca', lat: -34.63944, lng: -58.36194 },
+      { id: 'planetario', name: 'Planetario Galileo Galilei', address: 'Av. Sarmiento s/n', barrio: 'Palermo', lat: -34.56972, lng: -58.41167 },
+      { id: 'plaza-italia', name: 'Plaza Italia', address: 'Av. Santa Fe 4100', barrio: 'Palermo', lat: -34.5815, lng: -58.42108 },
+      { id: 'plaza-serrano', name: 'Plaza Serrano (Cortázar)', address: 'Serrano y Honduras', barrio: 'Palermo', lat: -34.58709, lng: -58.42817 },
+      { id: 'parque-centenario', name: 'Parque Centenario', address: 'Av. Díaz Vélez 4859', barrio: 'Caballito', lat: -34.60639, lng: -58.43556 },
+      { id: 'primera-junta', name: 'Plaza Primera Junta', address: 'Av. Rivadavia 5400', barrio: 'Caballito', lat: -34.62083, lng: -58.44167 },
+      { id: 'chacarita', name: 'Cementerio de la Chacarita', address: 'Av. Guzmán 680', barrio: 'Chacarita', lat: -34.59083, lng: -58.45972 },
+      { id: 'barrancas-belgrano', name: 'Barrancas de Belgrano', address: 'Av. Virrey Vértiz y Juramento', barrio: 'Belgrano', lat: -34.55861, lng: -58.44944 },
+      { id: 'monumental', name: 'Estadio Monumental', address: 'Av. Figueroa Alcorta 7597', barrio: 'Belgrano', lat: -34.54528, lng: -58.44972 },
+      { id: 'plaza-flores', name: 'Basílica San José de Flores', address: 'Av. Rivadavia 6950', barrio: 'Flores', lat: -34.62917, lng: -58.46333 },
+      { id: 'devoto', name: 'Estación Devoto', address: 'Ricardo Gutiérrez 4200', barrio: 'Villa Devoto', lat: -34.60278, lng: -58.51278 },
+    ];
+
+    const ARCGIS_TILES = {
+      clean: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      sat: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      street: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    };
+
+    const ROUNDS_PER_GAME = 5;
+    const EPOCH_UTC_MS = Date.UTC(2026, 10, 12); // 2026-11-12 as Challenge #1
+    const STORAGE_KEY = 'esquina_caba_state_v2';
+
+    // ==============================
+    // 2. SOUND ENGINE (Web Audio API)
+    // ==============================
+    let audioCtx = null;
+    let soundEnabled = true;
+
+    function ensureAudio() {
+      if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+    }
+
+    function playTone(freq, duration = 0.12, type = 'sine', volume = 0.08, delay = 0) {
+      if (!soundEnabled) return;
+      try {
+        ensureAudio();
+        if (!audioCtx) return;
+        const t = audioCtx.currentTime + delay;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(volume, t + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(t);
+        osc.stop(t + duration + 0.02);
+      } catch (e) {}
+    }
+
+    function playScoreSound(score) {
+      if (score >= 850) {
+        playTone(523.25, 0.12, 'triangle', 0.09, 0);
+        playTone(659.25, 0.12, 'triangle', 0.09, 0.08);
+        playTone(783.99, 0.22, 'triangle', 0.1, 0.16);
+      } else if (score >= 450) {
+        playTone(440, 0.12, 'sine', 0.08, 0);
+        playTone(554.37, 0.18, 'sine', 0.08, 0.08);
+      } else {
+        playTone(300, 0.14, 'sawtooth', 0.05, 0);
+        playTone(230, 0.2, 'sawtooth', 0.04, 0.1);
+      }
+    }
+
+    // ==============================
+    // 3. HELPERS (Date, Seed, Geo)
+    // ==============================
+    function getBuenosAiresDateInfo() {
+      const now = new Date();
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Argentina/Buenos_Aires',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).formatToParts(now);
+      const y = Number(parts.find(p => p.type === 'year').value);
+      const m = Number(parts.find(p => p.type === 'month').value);
+      const d = Number(parts.find(p => p.type === 'day').value);
+      const key = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const dayUtc = Date.UTC(y, m - 1, d);
+      const challengeNumber = Math.max(1, Math.floor((dayUtc - EPOCH_UTC_MS) / 86400000) + 1);
+      return { y, m, d, key, challengeNumber };
+    }
+
+    function getCountdownToMidnightBA() {
+      const now = new Date();
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'America/Argentina/Buenos_Aires',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+      }).formatToParts(now);
+      const h = Number(parts.find(p => p.type === 'hour').value);
+      const m = Number(parts.find(p => p.type === 'minute').value);
+      const s = Number(parts.find(p => p.type === 'second').value);
+      const elapsed = h * 3600 + m * 60 + s;
+      const rem = Math.max(0, 86400 - elapsed);
+      const rh = Math.floor(rem / 3600);
+      const rm = Math.floor((rem % 3600) / 60);
+      return `${rh} h ${rm} min`;
+    }
+
+    function seededRandom(seed) {
+      let s = seed % 2147483647;
+      if (s <= 0) s += 2147483646;
+      return () => {
+        s = (s * 16807) % 2147483647;
+        return (s - 1) / 2147483646;
+      };
+    }
+
+    function pickDailyPlaces(challengeNumber) {
+      const rand = seededRandom(challengeNumber * 9301 + 49297);
+      const pool = [...PLACES];
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      return pool.slice(0, ROUNDS_PER_GAME);
+    }
+
+    function pickRandomPlaces() {
+      const pool = [...PLACES];
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      return pool.slice(0, ROUNDS_PER_GAME);
+    }
+
+    function buildCornerCandidates() {
+      const pairs = [];
+      const addGrid = (listA, listB) => {
+        for (const a of listA) {
+          for (const b of listB) {
+            if (a !== b) pairs.push(`${a} y ${b}`);
+          }
+        }
+      };
+
+      // Corredor Centro / Balvanera / Almagro / Boedo / Caballito
+      addGrid(
+        ['Av. Santa Fe', 'Av. Córdoba', 'Av. Corrientes', 'Av. Rivadavia', 'Av. Belgrano', 'Av. Independencia', 'Av. San Juan'],
+        ['Av. Callao', 'Ayacucho', 'Av. Pueyrredón', 'Ecuador', 'Agüero', 'Sánchez de Bustamante', 'Av. Medrano', 'Av. Boedo', 'Av. La Plata']
+      );
+
+      // Microcentro / Retiro / San Telmo / Monserrat
+      addGrid(
+        ['Av. Corrientes', 'Av. de Mayo', 'Av. Belgrano', 'Av. Independencia', 'Av. San Juan', 'Av. Caseros'],
+        ['Florida', 'Esmeralda', 'Cerrito', 'Talcahuano', 'Av. 9 de Julio', 'Defensa', 'Bolívar', 'Peru', 'Chacabuco', 'Tacuarí', 'Salta']
+      );
+
+      // Palermo / Villa Crespo / Chacarita / Colegiales
+      addGrid(
+        ['Av. Santa Fe', 'Av. Córdoba', 'Av. Corrientes', 'Av. Warnes', 'Av. del Libertador'],
+        ['Av. Scalabrini Ortiz', 'Av. Juan B. Justo', 'Av. Dorrego', 'Av. Federico Lacroze', 'Av. Sarmiento', 'Av. Luis María Campos', 'Av. Estado de Israel']
+      );
+
+      // Belgrano / Núñez / Villa Urquiza / Saavedra
+      addGrid(
+        ['Av. Cabildo', 'Av. del Libertador', 'Av. Cramer', 'Av. Triunvirato', 'Av. Álvarez Thomas'],
+        ['Av. Juramento', 'Av. Monroe', 'Av. Congreso', 'Av. Olazábal', 'Av. Mendoza', 'Av. de los Incas', 'Av. Larralde']
+      );
+
+      // Caballito / Flores / Floresta / Villa Devoto / Villa del Parque
+      addGrid(
+        ['Av. Rivadavia', 'Av. Directorio', 'Av. Juan Bautista Alberdi', 'Av. Gaona', 'Av. Francisco Beiró'],
+        ['Av. Acoyte', 'Av. José María Moreno', 'Av. Carabobo', 'Av. Nazca', 'Av. San Martín', 'Av. Segurola', 'Av. Lope de Vega']
+      );
+
+      // Sur: La Boca / Barracas / Parque Patricios / Pompeya
+      addGrid(
+        ['Av. Caseros', 'Av. Brasil', 'Av. Martín García', 'Av. Garay', 'Av. Amancio Alcorta'],
+        ['Av. Entre Ríos', 'Av. Vélez Sársfield', 'Av. Montes de Oca', 'Av. Regimiento de Patricios', 'Av. Jujuy', 'Defensa', 'Av. Sáenz']
+      );
+
+      return [...new Set(pairs)];
+    }
+
+    const CORNER_CANDIDATES = buildCornerCandidates();
+
+    function shuffleWithSeed(arr, seed) {
+      const out = [...arr];
+      const rand = seededRandom(seed);
+      for (let i = out.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [out[i], out[j]] = [out[j], out[i]];
+      }
+      return out;
+    }
+
+    async function geocodeUsigCorner(query) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      try {
+        const url = `https://servicios.usig.buenosaires.gob.ar/normalizar/?direccion=${encodeURIComponent(query)}&geocodificar=true&maxOptions=3`;
+        const res = await fetch(url, { signal: controller.signal });
+        if (!res.ok) return null;
+        const data = await res.json();
+        const hit = (data.direccionesNormalizadas || []).find(d => {
+          const isCaba = (d.cod_partido || '').toLowerCase() === 'caba' ||
+            (d.nombre_partido || '').toUpperCase().includes('CABA') ||
+            (d.direccion || '').toUpperCase().includes('CABA');
+          return isCaba && d.tipo === 'calle_y_calle' && d.coordenadas && d.coordenadas.x != null && d.coordenadas.y != null;
+        });
+        if (!hit) return null;
+        const lat = parseFloat(hit.coordenadas.y);
+        const lng = parseFloat(hit.coordenadas.x);
+        if (Number.isNaN(lat) || Number.isNaN(lng)) return null;
+        if (lat < -34.71 || lat > -34.52 || lng < -58.54 || lng > -58.33) return null;
+        const name = formatUsigLabel(hit.direccion);
+        return {
+          id: `corner:${lat.toFixed(4)}:${lng.toFixed(4)}`,
+          name,
+          address: name,
+          barrio: 'Ciudad de Buenos Aires',
+          lat,
+          lng,
+          isUsig: true,
+        };
+      } catch (e) {
+        return null;
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    function getCachedDailyTargets(dateKey) {
+      try {
+        const raw = localStorage.getItem(`esquina_daily_targets_${dateKey}`);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) && parsed.length === ROUNDS_PER_GAME ? parsed : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function saveCachedDailyTargets(dateKey, targets) {
+      try {
+        localStorage.setItem(`esquina_daily_targets_${dateKey}`, JSON.stringify(targets));
+      } catch (e) {}
+    }
+
+    async function resolveFiveCorners(mode, challengeNumber, dateKey) {
+      if (mode === 'daily') {
+        const cached = getCachedDailyTargets(dateKey);
+        if (cached) return cached;
+      }
+
+      const seed = mode === 'daily'
+        ? challengeNumber * 104729 + 31337
+        : Math.floor(Math.random() * 1000000) + 1;
+      const ordered = shuffleWithSeed(CORNER_CANDIDATES, seed);
+
+      const chosen = [];
+      const seenCoords = new Set();
+      let cursor = 0;
+
+      while (chosen.length < ROUNDS_PER_GAME && cursor < Math.min(ordered.length, 35)) {
+        const batch = ordered.slice(cursor, cursor + 7);
+        cursor += batch.length;
+        const results = await Promise.all(batch.map(geocodeUsigCorner));
+        for (const item of results) {
+          if (!item) continue;
+          const dupKey = `${item.lat.toFixed(3)}:${item.lng.toFixed(3)}`;
+          if (seenCoords.has(dupKey)) continue;
+          const tooClose = chosen.some(c => haversineMeters(c.lat, c.lng, item.lat, item.lng) < 450);
+          if (tooClose) continue;
+          seenCoords.add(dupKey);
+          chosen.push(item);
+          if (chosen.length === ROUNDS_PER_GAME) break;
+        }
+      }
+
+      if (chosen.length === ROUNDS_PER_GAME) {
+        if (mode === 'daily') saveCachedDailyTargets(dateKey, chosen);
+        return chosen;
+      }
+
+      return mode === 'daily' ? pickDailyPlaces(challengeNumber) : pickRandomPlaces();
+    }
+
+    function haversineMeters(lat1, lng1, lat2, lng2) {
+      const R = 6371000;
+      const toRad = deg => (deg * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLng = toRad(lng2 - lng1);
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+      return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+    }
+
+    function calculateScore(distMeters) {
+      if (distMeters < 100) return 1000;
+      return Math.max(0, Math.round(1000 * Math.exp(-distMeters / 2200)));
+    }
+
+    function formatDistance(meters) {
+      if (meters < 1000) return `${meters.toLocaleString('es-AR')} m`;
+      return `${(meters / 1000).toFixed(2).replace('.', ',')} km`;
+    }
+
+    function scoreColorClass(score) {
+      if (score >= 850) return { bg: 'bg-emerald-100', text: 'text-emerald-800', dot: 'bg-emerald-500', emoji: '🟩' };
+      if (score >= 450) return { bg: 'bg-amber-100', text: 'text-amber-800', dot: 'bg-amber-400', emoji: '🟨' };
+      return { bg: 'bg-rose-100', text: 'text-rose-800', dot: 'bg-rose-500', emoji: '🟥' };
+    }
+
+    function getVerdict(total) {
+      if (total >= 4600) return 'GPS humano. Conocés Buenos Aires de memoria.';
+      if (total >= 3800) return 'Muy buen ojo porteño.';
+      if (total >= 2600) return 'Te defendés bastante bien entre barrios.';
+      if (total >= 1400) return 'Algunas zonas te hicieron dudar.';
+      return 'Hora de salir a caminar más la ciudad.';
+    }
+
+    function normalizeText(str) {
+      return str
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+    }
+
+    // ==============================
+    // 4. STORAGE (safe try/catch)
+    // ==============================
+    function loadStore() {
+      const defaults = {
+        dailyResults: {},
+        streak: 0,
+        lastDailyDate: null,
+        bestScore: 0,
+        playedCount: 0,
+        discoveredIds: [],
+      };
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return defaults;
+        return { ...defaults, ...JSON.parse(raw) };
+      } catch (e) {
+        return defaults;
+      }
+    }
+
+    function saveStore(store) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+      } catch (e) {}
+    }
+
+    let store = loadStore();
+
+    // ==============================
+    // 5. APP STATE
+    // ==============================
+    let game = {
+      mode: 'daily', // 'daily' | 'practice'
+      challengeNumber: 1,
+      dateKey: '',
+      targets: [],
+      roundIndex: 0,
+      results: [], // { target, guess, distance, score }
+      selectedPlace: null,
+      revealed: false,
+    };
+
+    let map = null;
+    let summaryMap = null;
+    let activeTileLayer = null;
+    let currentLayerKey = 'sat';
+    let roundMarkersLayer = null;
+    let highlightIdx = -1;
+    let currentMatches = [];
+    let countdownInterval = null;
+    let toastTimeout = null;
+
+    // ==============================
+    // 6. UI HELPERS
+    // ==============================
+    function $(id) { return document.getElementById(id); }
+
+    function showToast(msg) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => el.classList.add('hidden'), 2400);
+    }
+
+    function showView(viewId) {
+      ['viewHome', 'viewGame', 'viewSummary'].forEach(id => {
+        $(id).classList.toggle('hidden', id !== viewId);
+      });
+      if (viewId === 'viewGame' && map) {
+        setTimeout(() => map.invalidateSize(), 60);
+      }
+      if (viewId === 'viewSummary' && summaryMap) {
+        setTimeout(() => summaryMap.invalidateSize(), 60);
+      }
+    }
+
+    function updateHomeUI() {
+      const info = getBuenosAiresDateInfo();
+      $('dailyTitle').textContent = `Desafío #${info.challengeNumber}`;
+      $('countdownText').textContent = getCountdownToMidnightBA();
+      $('statStreak').textContent = store.streak;
+      $('statBest').textContent = store.bestScore.toLocaleString('es-AR');
+      $('statPlayed').textContent = store.playedCount;
+      $('practiceProgress').textContent = `${store.discoveredIds.length} ${store.discoveredIds.length === 1 ? 'esquina descubierta' : 'esquinas descubiertas'}`;
+
+      const savedToday = store.dailyResults[info.key];
+      const banner = $('dailyCompletedBanner');
+      const playBtn = $('playDailyBtn');
+      if (savedToday) {
+        banner.classList.remove('hidden');
+        $('dailySavedScore').textContent = `${savedToday.total.toLocaleString('es-AR')} / 5.000 pts`;
+        playBtn.innerHTML = `<i data-lucide="rotate-ccw" class="w-4 h-4"></i><span>Volver a jugar desafío de hoy</span>`;
+      } else {
+        banner.classList.add('hidden');
+        playBtn.innerHTML = `<i data-lucide="play" class="w-4 h-4"></i><span>Jugar desafío diario</span>`;
+      }
+      if (window.lucide) lucide.createIcons();
+    }
+
+    // ==============================
+    // 7. MAP INITIALIZATION & LAYERS
+    // ==============================
+    function initGameMap() {
+      if (map) return;
+      map = L.map('map', {
+        center: [-34.6037, -58.425],
+        zoom: 12,
+        minZoom: 11,
+        maxZoom: 17,
+        maxBounds: [[-34.72, -58.58], [-34.50, -58.28]],
+        maxBoundsViscosity: 0.7,
+      });
+
+      setMapLayer('sat');
+      roundMarkersLayer = L.layerGroup().addTo(map);
+    }
+
+    function setMapLayer(key) {
+      if (!map) return;
+      if (key === 'street' && !game.revealed) return;
+      currentLayerKey = key;
+      const mapEl = $('map');
+      mapEl.classList.toggle('map-mono', key === 'clean');
+      if (activeTileLayer) map.removeLayer(activeTileLayer);
+      activeTileLayer = L.tileLayer(ARCGIS_TILES[key], {
+        maxZoom: 18,
+        attribution: 'Tiles &copy; Esri',
+      }).addTo(map);
+
+      const mapBtns = {
+        clean: $('layerCleanBtn'),
+        sat: $('layerSatBtn'),
+        street: $('layerStreetBtn'),
+      };
+      Object.entries(mapBtns).forEach(([k, btn]) => {
+        if (k === 'street' && !game.revealed) {
+          btn.disabled = true;
+          btn.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold transition text-slate-400 cursor-not-allowed';
+          return;
+        }
+        btn.disabled = false;
+        if (k === key) {
+          btn.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold transition bg-slate-900 text-white';
+        } else {
+          btn.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold transition text-slate-600 hover:bg-slate-100';
+        }
+      });
+    }
+
+    function createTargetIcon() {
+      return L.divIcon({
+        className: '',
+        html: `<div class="pin-target"><div class="pin-target-ring"></div><div class="pin-target-core"></div></div>`,
+        iconSize: [24, 24],
+        iconAnchor: [12, 12],
+      });
+    }
+
+    function createGuessIcon() {
+      return L.divIcon({
+        className: '',
+        html: `<div class="pin-guess"></div>`,
+        iconSize: [16, 16],
+        iconAnchor: [8, 8],
+      });
+    }
+
+    // ==============================
+    // 8. GAME FLOW
+    // ==============================
+    async function startGame(mode) {
+      ensureAudio();
+      const info = getBuenosAiresDateInfo();
+
+      $('modeBadge').textContent = mode === 'daily' ? `Desafío #${info.challengeNumber}` : 'Práctica';
+      $('modeBadge').className = mode === 'daily'
+        ? 'px-2.5 py-1 rounded-full text-xs font-semibold bg-sky-100 text-sky-800'
+        : 'px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-200 text-slate-700';
+
+      showView('viewGame');
+      initGameMap();
+      $('guessPanel').classList.add('hidden');
+      $('revealPanel').classList.add('hidden');
+      $('mapHintBadge').classList.add('hidden');
+      $('mapLoadingText').textContent = mode === 'daily'
+        ? `Cargando las 5 esquinas del Desafío #${info.challengeNumber}...`
+        : 'Eligiendo 5 esquinas al azar de CABA...';
+      $('mapLoadingOverlay').classList.remove('hidden');
+
+      const targets = await resolveFiveCorners(mode, info.challengeNumber, info.key);
+
+      $('mapLoadingOverlay').classList.add('hidden');
+      game = {
+        mode,
+        challengeNumber: info.challengeNumber,
+        dateKey: info.key,
+        targets,
+        roundIndex: 0,
+        results: [],
+        selectedPlace: null,
+        revealed: false,
+      };
+
+      loadRound();
+    }
+
+    function renderRoundDots() {
+      const container = $('roundDots');
+      container.innerHTML = '';
+      for (let i = 0; i < ROUNDS_PER_GAME; i++) {
+        const dot = document.createElement('span');
+        const res = game.results[i];
+        if (res) {
+          const style = scoreColorClass(res.score);
+          dot.className = `w-2.5 h-2.5 rounded-full ${style.dot}`;
+          dot.title = `Ronda ${i + 1}: ${res.score} pts`;
+        } else if (i === game.roundIndex) {
+          dot.className = 'w-3 h-3 rounded-full border-2 border-sky-600 bg-white';
+        } else {
+          dot.className = 'w-2.5 h-2.5 rounded-full bg-slate-200';
+        }
+        container.appendChild(dot);
+      }
+    }
+
+    function loadRound() {
+      const target = game.targets[game.roundIndex];
+      game.selectedPlace = null;
+      game.revealed = false;
+      highlightIdx = -1;
+
+      const totalSoFar = game.results.reduce((acc, r) => acc + r.score, 0);
+      $('roundLabel').textContent = `Ronda ${game.roundIndex + 1} / ${ROUNDS_PER_GAME}`;
+      $('totalScoreDisplay').textContent = totalSoFar.toLocaleString('es-AR');
+      renderRoundDots();
+
+      $('guessPanel').classList.remove('hidden');
+      $('revealPanel').classList.add('hidden');
+      $('mapHintBadge').classList.remove('hidden');
+
+      $('addressInput').value = '';
+      $('clearInputBtn').classList.add('hidden');
+      $('suggestionsList').classList.add('hidden');
+      $('submitGuessBtn').disabled = true;
+
+      setMapLayer(currentLayerKey === 'street' ? 'sat' : currentLayerKey);
+      roundMarkersLayer.clearLayers();
+
+      L.marker([target.lat, target.lng], { icon: createTargetIcon() }).addTo(roundMarkersLayer);
+      map.setView([-34.6037, -58.425], 12, { animate: true });
+      setTimeout(() => map.invalidateSize(), 80);
+      setTimeout(() => $('addressInput').focus(), 120);
+    }
+
+    // ==============================
+    // 9. AUTOCOMPLETE LOGIC
+    // ==============================
+    const STREET_STOPWORDS = new Set([
+      'av', 'avda', 'avenida', 'calle', 'esq', 'esquina',
+      'y', 'e', 'de', 'del', 'la', 'el', 'las', 'los',
+      'dr', 'gral', 'pres', 'pje', 'pasaje', 'al', 'altura'
+    ]);
+
+    const PLACE_ALIASES = {
+      'obelisco': '9 de julio corrientes centro microcentro plaza de la republica',
+      'plaza-mayo': 'casa rosada cabildo catedral rivadavia bolivar hipolito yrigoyen',
+      'teatro-colon': 'colon cerrito tucuman libertad plaza lavalle 9 de julio',
+      'congreso': 'entre rios rivadavia callao hipolito yrigoyen plaza dos congresos',
+      'cementerio-recoleta': 'junin recoleta plaza francia',
+      'facultad-derecho': 'uba derecho figueroa alcorta pueyrredon',
+      'floralis': 'flor metalica naciones unidas figueroa alcorta',
+      'ateneo': 'libreria santa fe grand splendid',
+      'puente-mujer': 'dique 3 puerto madero gorriti dealessi',
+      'retiro': 'mitre ramos mejia terminal torre monumental',
+      'constitucion': 'roca brasil plaza constitucion',
+      'miserere': 'once rivadavia pueyrredon estacion sarmiento',
+      'abasto': 'shopping corrientes aguero carlos gardel',
+      'las-violetas': 'violetas confiteria rivadavia medrano castro barros',
+      'homero-manzi': 'san juan boedo esquina tango',
+      'plaza-dorrego': 'san telmo defensa humberto primo',
+      'parque-lezama': 'lezama defensa brasil museo historico',
+      'usina-arte': 'usina caffarena pedro de mendoza',
+      'bombonera': 'boca estadio brandsen alberto j armando',
+      'caminito': 'la boca pedro de mendoza',
+      'planetario': 'bosques de palermo sarmiento figueroa alcorta',
+      'plaza-italia': 'santa fe sarmiento subte d palermo',
+      'plaza-serrano': 'palermo soho cortazar serrano honduras',
+      'parque-centenario': 'centenario diaz velez angel gallardo',
+      'primera-junta': 'caballito rivadavia rojas centenera',
+      'chacarita': 'cementerio guzman corrientes jorge newbery',
+      'barrancas-belgrano': 'belgrano c juramento virrey vertiz barrio chino',
+      'monumental': 'river plate figueroa alcorta udaondo nuñez',
+      'plaza-flores': 'flores basilica rivadavia pueyrredon',
+      'devoto': 'villa devoto estacion ricardo gutierrez plaza arenales'
+    };
+
+    function tokenizeSearch(str) {
+      const cleaned = normalizeText(str).replace(/[^a-z0-9]+/g, ' ').trim();
+      if (!cleaned) return [];
+      const raw = cleaned.split(/\s+/);
+      const meaningful = raw.filter(t => !STREET_STOPWORDS.has(t));
+      return meaningful.length > 0 ? meaningful : raw;
+    }
+
+    function renderSuggestions(query) {
+      const list = $('suggestionsList');
+      const qRaw = normalizeText(query).replace(/[^a-z0-9]+/g, ' ').trim();
+      const qTokens = tokenizeSearch(query);
+      if (qTokens.length === 0) {
+        currentMatches = PLACES.slice(0, 8);
+      } else {
+        currentMatches = PLACES.map(p => {
+          const baseText = normalizeText(`${p.name} ${p.address} ${p.barrio} ${PLACE_ALIASES[p.id] || ''}`).replace(/[^a-z0-9]+/g, ' ');
+          const nameText = normalizeText(p.name).replace(/[^a-z0-9]+/g, ' ');
+          const addrText = normalizeText(p.address).replace(/[^a-z0-9]+/g, ' ');
+          const words = baseText.split(/\s+/);
+
+          // Every meaningful query token must match (exact word, prefix, or substring for len>=4)
+          const matchedCount = qTokens.filter(tok =>
+            words.some(w => w === tok || w.startsWith(tok) || (tok.length >= 4 && w.includes(tok)))
+          ).length;
+
+          if (matchedCount === 0) return null;
+          let score = matchedCount * 100;
+          if (matchedCount === qTokens.length) score += 500;
+          if (nameText.includes(qRaw) || addrText.includes(qRaw)) score += 300;
+          if (nameText.startsWith(qTokens[0])) score += 120;
+          if (addrText.includes(qTokens[0])) score += 80;
+          return { place: p, score, allMatched: matchedCount === qTokens.length };
+        })
+        .filter(item => item !== null && (item.allMatched || qTokens.length >= 2 && item.score >= (qTokens.length - 1) * 100))
+        .sort((a, b) => b.score - a.score)
+        .map(item => item.place)
+        .slice(0, 5);
+      }
+
+      renderMatchList(currentMatches, { loading: false, error: null, query });
+
+      // Trigger live USIG Buenos Aires geocoding for any corner/address when query >= 4 chars
+      if (query.trim().length >= 4) {
+        scheduleUsigLookup(query.trim());
+      } else {
+        cancelUsigLookup();
+      }
+    }
+
+    let usigTimer = null;
+    let usigController = null;
+    const usigCache = new Map();
+
+    function cancelUsigLookup() {
+      if (usigTimer) {
+        clearTimeout(usigTimer);
+        usigTimer = null;
+      }
+      if (usigController) {
+        usigController.abort();
+        usigController = null;
+      }
+    }
+
+    function formatUsigLabel(raw) {
+      // Turn "SAN JUAN AV. y BOLIVAR, CABA" into readable "Av. San Juan y Bolivar"
+      const base = (raw || '').replace(/,\s*CABA$/i, '').trim();
+      return base
+        .toLowerCase()
+        .replace(/\w/g, c => c.toUpperCase())
+        .replace(/Av\./g, 'Av.');
+    }
+
+    function scheduleUsigLookup(query) {
+      cancelUsigLookup();
+      const cacheKey = normalizeText(query);
+      if (usigCache.has(cacheKey)) {
+        mergeUsigResults(usigCache.get(cacheKey), query);
+        return;
+      }
+
+      renderMatchList(currentMatches, { loading: true, error: null, query });
+
+      usigTimer = setTimeout(async () => {
+        usigController = new AbortController();
+        try {
+          const url = `https://servicios.usig.buenosaires.gob.ar/normalizar/?direccion=${encodeURIComponent(query)}&geocodificar=true&maxOptions=6`;
+          const res = await fetch(url, { signal: usigController.signal });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          const normalized = (data.direccionesNormalizadas || [])
+            .filter(d => {
+              const isCaba = (d.cod_partido || '').toLowerCase() === 'caba' ||
+                (d.nombre_partido || '').toUpperCase().includes('CABA') ||
+                (d.direccion || '').toUpperCase().includes('CABA');
+              return isCaba && d.coordenadas && d.coordenadas.x != null && d.coordenadas.y != null;
+            })
+            .map((d, i) => {
+              const lat = parseFloat(d.coordenadas.y);
+              const lng = parseFloat(d.coordenadas.x);
+              if (Number.isNaN(lat) || Number.isNaN(lng)) return null;
+              const cleanName = formatUsigLabel(d.direccion);
+              const isCorner = d.tipo === 'calle_y_calle' || /y/i.test(cleanName);
+              return {
+                id: `usig:${lat.toFixed(5)}:${lng.toFixed(5)}`,
+                name: cleanName,
+                address: isCorner ? 'Esquina en CABA' : 'Dirección en CABA',
+                barrio: 'Callejero CABA',
+                lat,
+                lng,
+                isUsig: true,
+              };
+            })
+            .filter(Boolean);
+
+          usigCache.set(cacheKey, normalized);
+          if ($('addressInput').value.trim() === query) {
+            mergeUsigResults(normalized, query);
+          }
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+          if ($('addressInput').value.trim() === query) {
+            renderMatchList(currentMatches, {
+              loading: false,
+              error: 'No se pudo consultar el callejero online de CABA en este momento.',
+              query
+            });
+          }
+        }
+      }, 280);
+    }
+
+    function mergeUsigResults(usigItems, query) {
+      const seen = new Set();
+      const merged = [];
+      // Prioritize exact USIG street/corner results when user typed a corner (" y ") or number
+      const looksLikeAddress = /y|\d/.test(normalizeText(query));
+      const ordered = looksLikeAddress
+        ? [...usigItems, ...currentMatches]
+        : [...currentMatches, ...usigItems];
+
+      for (const item of ordered) {
+        const key = `${item.name.toLowerCase()}|${item.lat.toFixed(4)}|${item.lng.toFixed(4)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(item);
+        if (merged.length >= 8) break;
+      }
+
+      currentMatches = merged;
+      renderMatchList(currentMatches, { loading: false, error: null, query });
+    }
+
+    function renderMatchList(items, { loading = false, error = null } = {}) {
+      const list = $('suggestionsList');
+      highlightIdx = items.length > 0 ? 0 : -1;
+      list.innerHTML = '';
+
+      if (items.length === 0 && loading) {
+        list.innerHTML = `<li class="px-4 py-3 text-sm text-slate-500 flex items-center gap-2"><span class="inline-block w-3.5 h-3.5 rounded-full border-2 border-sky-600 border-t-transparent animate-spin"></span>Buscando en el callejero de CABA...</li>`;
+        list.classList.remove('hidden');
+        return;
+      }
+
+      if (items.length === 0) {
+        const msg = error || 'No encontramos esa dirección o esquina en CABA. Probá escribiendo "Calle y Calle" (ej: San Juan y Bolívar).';
+        list.innerHTML = `<li class="px-4 py-3 text-sm text-slate-500">${msg}</li>`;
+        list.classList.remove('hidden');
+        return;
+      }
+
+      items.forEach((place, idx) => {
+        const li = document.createElement('li');
+        li.className = `px-4 py-2.5 cursor-pointer flex items-center justify-between gap-3 transition ${idx === highlightIdx ? 'bg-sky-50' : 'hover:bg-slate-50'}`;
+        const badgeStyle = place.isUsig
+          ? 'text-[11px] font-medium text-sky-700 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-full shrink-0'
+          : 'text-[11px] font-medium text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full shrink-0';
+        li.innerHTML = `
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-slate-900 truncate">${place.name}</p>
+            <p class="text-xs text-slate-500 truncate">${place.address}</p>
+          </div>
+          <span class="${badgeStyle}">${place.barrio}</span>
+        `;
+        li.addEventListener('mousedown', e => {
+          e.preventDefault();
+          selectPlace(place);
+        });
+        list.appendChild(li);
+      });
+
+      if (loading) {
+        const foot = document.createElement('li');
+        foot.className = 'px-4 py-2 text-xs text-slate-500 bg-slate-50 flex items-center gap-2';
+        foot.innerHTML = `<span class="inline-block w-3 h-3 rounded-full border-2 border-sky-600 border-t-transparent animate-spin"></span>Buscando esquinas en el callejero oficial de CABA...`;
+        list.appendChild(foot);
+      } else if (error) {
+        const foot = document.createElement('li');
+        foot.className = 'px-4 py-2 text-xs text-amber-700 bg-amber-50';
+        foot.textContent = error;
+        list.appendChild(foot);
+      }
+
+      list.classList.remove('hidden');
+    }
+
+    function updateHighlight() {
+      const items = $('suggestionsList').querySelectorAll('li');
+      items.forEach((li, idx) => {
+        li.classList.toggle('bg-sky-50', idx === highlightIdx);
+      });
+    }
+
+    function selectPlace(place) {
+      cancelUsigLookup();
+      game.selectedPlace = place;
+      $('addressInput').value = place.isUsig ? place.name : `${place.name} — ${place.address}`;
+      $('clearInputBtn').classList.remove('hidden');
+      $('suggestionsList').classList.add('hidden');
+      $('submitGuessBtn').disabled = false;
+      playTone(620, 0.06, 'sine', 0.05);
+    }
+
+    // ==============================
+    // 10. SUBMIT & REVEAL
+    // ==============================
+    function submitGuess() {
+      if (game.revealed || !game.selectedPlace) return;
+      const target = game.targets[game.roundIndex];
+      const guess = game.selectedPlace;
+      const distance = haversineMeters(target.lat, target.lng, guess.lat, guess.lng);
+      const score = calculateScore(distance);
+
+      game.revealed = true;
+      game.results.push({ target, guess, distance, score });
+
+      // Mark discovered in practice
+      if (!store.discoveredIds.includes(target.id)) {
+        store.discoveredIds.push(target.id);
+        saveStore(store);
+      }
+
+      playScoreSound(score);
+      setMapLayer('street');
+
+      // Show guess marker + dashed line + distance badge
+      if (guess.id !== target.id) {
+        L.marker([guess.lat, guess.lng], { icon: createGuessIcon() })
+          .addTo(roundMarkersLayer)
+          .bindTooltip(`Tu respuesta: ${guess.name}`, { direction: 'top', offset: [0, -8] });
+
+        L.polyline(
+          [[guess.lat, guess.lng], [target.lat, target.lng]],
+          { color: '#0284c7', weight: 3, dashArray: '7, 7', opacity: 0.9 }
+        ).addTo(roundMarkersLayer);
+
+        const midLat = (guess.lat + target.lat) / 2;
+        const midLng = (guess.lng + target.lng) / 2;
+        L.marker([midLat, midLng], {
+          interactive: false,
+          icon: L.divIcon({
+            className: '',
+            html: `<div class="dist-badge">${formatDistance(distance)}</div>`,
+            iconSize: [70, 22],
+            iconAnchor: [35, 11],
+          }),
+        }).addTo(roundMarkersLayer);
+
+        const bounds = L.latLngBounds([
+          [guess.lat, guess.lng],
+          [target.lat, target.lng],
+        ]);
+        map.fitBounds(bounds, { padding: [70, 70], maxZoom: 15, animate: true });
+      } else {
+        map.setView([target.lat, target.lng], 15, { animate: true });
+      }
+
+      // Update UI
+      const style = scoreColorClass(score);
+      $('roundScoreBadge').className = `px-2.5 py-0.5 rounded-full text-xs font-bold tabular-nums ${style.bg} ${style.text}`;
+      $('roundScoreBadge').textContent = `+${score.toLocaleString('es-AR')} pts`;
+      $('roundDistanceText').textContent = guess.id === target.id
+        ? 'Dirección exacta'
+        : `A ${formatDistance(distance)}`;
+
+      $('revealName').textContent = target.name;
+      $('revealAddress').textContent = `${target.address} · ${target.barrio}`;
+      $('revealGuessLine').textContent = guess.id === target.id
+        ? 'Le pegaste justo.'
+        : `Tu respuesta: ${guess.name} (${guess.address})`;
+
+      const isLast = game.roundIndex === ROUNDS_PER_GAME - 1;
+      $('nextRoundLabel').textContent = isLast ? 'Ver resumen' : 'Siguiente ronda';
+
+      $('guessPanel').classList.add('hidden');
+      $('revealPanel').classList.remove('hidden');
+      $('mapHintBadge').classList.add('hidden');
+
+      const totalSoFar = game.results.reduce((acc, r) => acc + r.score, 0);
+      $('totalScoreDisplay').textContent = totalSoFar.toLocaleString('es-AR');
+      renderRoundDots();
+    }
+
+    function nextRound() {
+      if (game.roundIndex < ROUNDS_PER_GAME - 1) {
+        game.roundIndex++;
+        loadRound();
+      } else {
+        finishGame();
+      }
+    }
+
+    // ==============================
+    // 11. FINISH & SUMMARY
+    // ==============================
+    function finishGame() {
+      const total = game.results.reduce((acc, r) => acc + r.score, 0);
+
+      if (game.mode === 'daily') {
+        const firstTimeToday = !store.dailyResults[game.dateKey];
+        store.dailyResults[game.dateKey] = {
+          challengeNumber: game.challengeNumber,
+          total,
+          results: game.results.map(r => ({
+            targetId: r.target.id,
+            targetData: r.target,
+            guessId: r.guess.id,
+            guessData: r.guess,
+            distance: r.distance,
+            score: r.score,
+          })),
+        };
+        if (firstTimeToday) {
+          store.playedCount += 1;
+          const prevDate = store.lastDailyDate;
+          if (prevDate) {
+            const [py, pm, pd] = prevDate.split('-').map(Number);
+            const [cy, cm, cd] = game.dateKey.split('-').map(Number);
+            const diffDays = Math.round((Date.UTC(cy, cm - 1, cd) - Date.UTC(py, pm - 1, pd)) / 86400000);
+            store.streak = diffDays === 1 ? store.streak + 1 : 1;
+          } else {
+            store.streak = 1;
+          }
+          store.lastDailyDate = game.dateKey;
+        }
+        if (total > store.bestScore) store.bestScore = total;
+        saveStore(store);
+      }
+
+      renderSummary(
+        game.mode === 'daily' ? `Desafío #${game.challengeNumber}` : 'Modo práctica',
+        total,
+        game.results
+      );
+    }
+
+    function renderSummary(badgeLabel, total, results) {
+      $('summaryBadge').textContent = badgeLabel;
+      $('summaryTotal').textContent = total.toLocaleString('es-AR');
+      $('summaryVerdict').textContent = getVerdict(total);
+      $('summaryBlocks').textContent = results.map(r => scoreColorClass(r.score).emoji).join(' ');
+
+      const list = $('summaryList');
+      list.innerHTML = '';
+      results.forEach((r, idx) => {
+        const style = scoreColorClass(r.score);
+        const row = document.createElement('div');
+        row.className = 'px-5 py-3.5 flex items-center justify-between gap-3';
+        row.innerHTML = `
+          <div class="flex items-start gap-3 min-w-0">
+            <span class="w-6 h-6 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">${idx + 1}</span>
+            <div class="min-w-0">
+              <p class="text-sm font-bold text-slate-900 truncate">${r.target.name}</p>
+              <p class="text-xs text-slate-500 truncate">${r.target.address} · ${r.target.barrio}</p>
+              <p class="text-xs text-slate-400 truncate mt-0.5">
+                ${r.guess.id === r.target.id ? 'Exacto' : `Elegiste: ${r.guess.name}`}
+              </p>
+            </div>
+          </div>
+          <div class="text-right shrink-0">
+            <span class="inline-block px-2 py-0.5 rounded-full text-xs font-bold tabular-nums ${style.bg} ${style.text}">${r.score.toLocaleString('es-AR')} pts</span>
+            <p class="text-[11px] text-slate-500 tabular-nums mt-0.5">${formatDistance(r.distance)}</p>
+          </div>
+        `;
+        list.appendChild(row);
+      });
+
+      showView('viewSummary');
+      renderSummaryMap(results);
+      updateHomeUI();
+    }
+
+    function renderSummaryMap(results) {
+      if (!summaryMap) {
+        summaryMap = L.map('summaryMap', {
+          center: [-34.6037, -58.425],
+          zoom: 12,
+        });
+        L.tileLayer(ARCGIS_TILES.street, {
+          maxZoom: 18,
+          attribution: 'Tiles &copy; Esri',
+        }).addTo(summaryMap);
+      }
+
+      summaryMap.eachLayer(layer => {
+        if (!(layer instanceof L.TileLayer)) summaryMap.removeLayer(layer);
+      });
+
+      const coords = [];
+      results.forEach((r, idx) => {
+        coords.push([r.target.lat, r.target.lng]);
+        L.marker([r.target.lat, r.target.lng], {
+          icon: L.divIcon({
+            className: '',
+            html: `<div class="pin-num">${idx + 1}</div>`,
+            iconSize: [24, 24],
+            iconAnchor: [12, 12],
+          }),
+        }).addTo(summaryMap).bindTooltip(`${idx + 1}. ${r.target.name} (${r.score} pts)`);
+
+        if (r.guess.id !== r.target.id) {
+          coords.push([r.guess.lat, r.guess.lng]);
+          L.marker([r.guess.lat, r.guess.lng], { icon: createGuessIcon() }).addTo(summaryMap);
+          L.polyline(
+            [[r.guess.lat, r.guess.lng], [r.target.lat, r.target.lng]],
+            { color: '#0284c7', weight: 2.5, dashArray: '5, 5', opacity: 0.85 }
+          ).addTo(summaryMap);
+        }
+      });
+
+      if (coords.length > 0) {
+        setTimeout(() => {
+          summaryMap.invalidateSize();
+          summaryMap.fitBounds(L.latLngBounds(coords), { padding: [45, 45], maxZoom: 14 });
+        }, 80);
+      }
+    }
+
+    function copyShareResult() {
+      const total = $('summaryTotal').textContent;
+      const badge = $('summaryBadge').textContent;
+      const blocks = $('summaryBlocks').textContent.replace(/\s+/g, '');
+      const text = `Esquina — ${badge}\n${blocks}\n${total} / 5.000 pts`;
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text)
+          .then(() => showToast('Resultado copiado al portapapeles'))
+          .catch(() => fallbackCopy(text));
+      } else {
+        fallbackCopy(text);
+      }
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('Resultado copiado al portapapeles');
+      } catch (e) {
+        showToast('No se pudo copiar el texto');
+      }
+      document.body.removeChild(ta);
+    }
+
+    function viewTodaySavedResult() {
+      const info = getBuenosAiresDateInfo();
+      const saved = store.dailyResults[info.key];
+      if (!saved) return;
+      const hydrated = saved.results.map(r => ({
+        target: r.targetData || PLACES.find(p => p.id === r.targetId),
+        guess: r.guessData || PLACES.find(p => p.id === r.guessId),
+        distance: r.distance,
+        score: r.score,
+      })).filter(r => r.target && r.guess);
+
+      renderSummary(`Desafío #${saved.challengeNumber}`, saved.total, hydrated);
+    }
+
+    // ==============================
+    // 12. EVENT LISTENERS
+    // ==============================
+    $('brandBtn').addEventListener('click', () => {
+      updateHomeUI();
+      showView('viewHome');
+    });
+
+    $('playDailyBtn').addEventListener('click', () => startGame('daily'));
+    $('playPracticeBtn').addEventListener('click', () => startGame('practice'));
+    $('viewTodayResultBtn').addEventListener('click', viewTodaySavedResult);
+
+    $('layerCleanBtn').addEventListener('click', () => setMapLayer('clean'));
+    $('layerSatBtn').addEventListener('click', () => setMapLayer('sat'));
+    $('layerStreetBtn').addEventListener('click', () => setMapLayer('street'));
+
+    $('addressInput').addEventListener('focus', () => renderSuggestions($('addressInput').value));
+    $('addressInput').addEventListener('input', e => {
+      game.selectedPlace = null;
+      $('submitGuessBtn').disabled = true;
+      $('clearInputBtn').classList.toggle('hidden', !e.target.value);
+      renderSuggestions(e.target.value);
+    });
+
+    $('addressInput').addEventListener('keydown', e => {
+      const listVisible = !$('suggestionsList').classList.contains('hidden');
+      if (e.key === 'ArrowDown' && listVisible && currentMatches.length > 0) {
+        e.preventDefault();
+        highlightIdx = (highlightIdx + 1) % currentMatches.length;
+        updateHighlight();
+      } else if (e.key === 'ArrowUp' && listVisible && currentMatches.length > 0) {
+        e.preventDefault();
+        highlightIdx = (highlightIdx - 1 + currentMatches.length) % currentMatches.length;
+        updateHighlight();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (listVisible && highlightIdx >= 0 && currentMatches[highlightIdx] && !game.selectedPlace) {
+          selectPlace(currentMatches[highlightIdx]);
+        } else if (game.selectedPlace && !game.revealed) {
+          submitGuess();
+        }
+      } else if (e.key === 'Escape') {
+        $('suggestionsList').classList.add('hidden');
+      }
+    });
+
+    $('addressInput').addEventListener('blur', () => {
+      setTimeout(() => $('suggestionsList').classList.add('hidden'), 150);
+    });
+
+    $('clearInputBtn').addEventListener('click', () => {
+      cancelUsigLookup();
+      $('addressInput').value = '';
+      game.selectedPlace = null;
+      $('submitGuessBtn').disabled = true;
+      $('clearInputBtn').classList.add('hidden');
+      $('addressInput').focus();
+      renderSuggestions('');
+    });
+
+    $('submitGuessBtn').addEventListener('click', submitGuess);
+    $('nextRoundBtn').addEventListener('click', nextRound);
+
+    $('shareBtn').addEventListener('click', copyShareResult);
+    $('summaryPracticeBtn').addEventListener('click', () => startGame('practice'));
+    $('summaryHomeBtn').addEventListener('click', () => {
+      updateHomeUI();
+      showView('viewHome');
+    });
+
+    $('howToBtn').addEventListener('click', () => $('howToModal').classList.remove('hidden'));
+    $('closeHowToBtn').addEventListener('click', () => $('howToModal').classList.add('hidden'));
+    $('gotItBtn').addEventListener('click', () => $('howToModal').classList.add('hidden'));
+    $('howToModal').addEventListener('click', e => {
+      if (e.target === $('howToModal')) $('howToModal').classList.add('hidden');
+    });
+
+    $('soundToggleBtn').addEventListener('click', () => {
+      soundEnabled = !soundEnabled;
+      $('soundToggleBtn').innerHTML = soundEnabled
+        ? '<i data-lucide="volume-2" class="w-4 h-4"></i>'
+        : '<i data-lucide="volume-x" class="w-4 h-4"></i>';
+      if (window.lucide) lucide.createIcons();
+      if (soundEnabled) playTone(520, 0.08, 'sine', 0.06);
+    });
+
+    // Global Enter on reveal panel
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !$('viewGame').classList.contains('hidden') && game.revealed) {
+        nextRound();
+      }
+    });
+
+    // Boot
+    updateHomeUI();
+    if (countdownInterval) clearInterval(countdownInterval);
+    countdownInterval = setInterval(() => {
+      $('countdownText').textContent = getCountdownToMidnightBA();
+    }, 30000);
+  </script>
+</body>
+</html>
